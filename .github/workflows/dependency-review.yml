@@ -3,6 +3,7 @@ name: Dependency review
 # Needs the dependency graph enabled in the repo settings.
 on:
   pull_request:
+  merge_group:
 
 permissions:
   contents: read
