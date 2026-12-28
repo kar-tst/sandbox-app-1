@@ -24,6 +24,11 @@ Use `python -m pytest`, not bare `pytest`: it puts `python/` on the import path.
 - Every direct dependency is used by the code or tests, so a breaking bump can fail a test. Keep it that way.
 - Dependabot is not enabled yet. Do not add `.github/dependabot.yml` until asked.
 - `.github/CODEOWNERS` covers only `java/pom.xml`, `python/requirements.txt` and `javascript/package.json`. Everything else, including `package-lock.json`, is intentionally unowned; do not add a `*` rule.
+- Do not add `Co-Authored-By` or other AI attribution lines to commit messages or PR descriptions.
+
+## PR checks
+
+`.github/workflows/tests.yml` (`Java tests`, `Python tests`, `JavaScript tests`) and `smoke.yml` (`Smoke test`, starts the Flask and Express apps and requests `/`) run on every PR and on pushes to `main`. `dependency-review.yml` (`Dependency review`) runs on PRs only, needs the repo's dependency graph enabled, and fails when a PR introduces a dependency with a high or critical vulnerability. The job names are meant to be required checks in the `main` ruleset, so renaming a job means updating the ruleset. Do not add path filters: a required check that never runs blocks the PR.
 
 ## Keeping this file current
 

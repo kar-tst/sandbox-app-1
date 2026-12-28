@@ -1,0 +1,36 @@
+name: Smoke
+
+# No path filters: a required check that is skipped by one blocks the PR forever.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: Smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - name: Python app starts and responds
+        working-directory: python
+        run: |
+          pip install -r requirements.txt
+          python -m flask --app app.main run --port 5001 &
+          curl -fsS --retry 15 --retry-delay 1 --retry-connrefused http://127.0.0.1:5001/ | grep "Hello, World"
+      - name: JavaScript app starts and responds
+        working-directory: javascript
+        run: |
+          npm ci --omit=dev
+          PORT=3001 npm start &
+          curl -fsS --retry 15 --retry-delay 1 --retry-connrefused http://127.0.0.1:3001/ | grep "Hello, World"
