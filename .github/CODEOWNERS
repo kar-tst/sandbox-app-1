@@ -1,0 +1,5 @@
+# Only the dependency manifests need code owner approval.
+# Do not add a `*` rule: every other file is intentionally unowned.
+/java/pom.xml              @kartheek-divvela
+/python/requirements.txt   @kartheek-divvela
+/javascript/package.json   @kartheek-divvela

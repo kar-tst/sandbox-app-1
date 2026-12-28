@@ -1,0 +1,17 @@
+{
+  "name": "sandbox-javascript",
+  "version": "1.0.0",
+  "private": true,
+  "main": "src/app.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "jest"
+  },
+  "dependencies": {
+    "express": "4.19.2",
+    "lodash": "4.17.21"
+  },
+  "devDependencies": {
+    "jest": "29.7.0"
+  }
+}
