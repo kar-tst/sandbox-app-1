@@ -1,0 +1,101 @@
+name: Automerge
+
+# Prototype: checks that the app can queue a Dependabot PR without a code owner approval.
+# workflow_run, because check_run and check_suite do not fire for checks created by GitHub Actions.
+# Runs only from the copy of this file on main. List every PR workflow by its `name:`.
+on:
+  workflow_run:
+    workflows: [Tests, Smoke, Dependency review]
+    types: [completed]
+
+permissions:
+  checks: read
+  contents: read
+  pull-requests: read
+
+# The listed workflows finish separately, so evaluate one commit at a time.
+concurrency: automerge-${{ github.event.workflow_run.head_sha }}
+
+jobs:
+  automerge:
+    name: Queue eligible PR
+    # The listed workflows also run for merge groups and pushes to main.
+    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      REPO: ${{ github.repository }}
+      SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      # The app can bypass the review and checks rulesets, so this gate is what protects main.
+      # Never check out PR code in this job: it holds the app key.
+      - name: Check eligibility
+        id: gate
+        shell: bash
+        run: |
+          stop() { echo "::notice::Not queued: $1"; exit 0; }
+
+          pr=$(gh api "repos/$REPO/commits/$SHA/pulls" --jq '
+            [.[] | select(.state == "open" and .head.sha == env.SHA and .head.repo.full_name == env.REPO
+                          and .user.login == "dependabot[bot]")][0] // empty
+            | [.number, .node_id, .base.ref] | @tsv')
+          [ -n "$pr" ] || stop "no open Dependabot PR has $SHA as its latest commit"
+          IFS=$'\t' read -r number node_id base <<< "$pr"
+
+          # Dependabot commits are committed and signed by GitHub (web-flow). An author name alone can be faked.
+          foreign=$(gh api --paginate "repos/$REPO/pulls/$number/commits" --jq '
+            .[] | select((.author.login == "dependabot[bot]" and .committer.login == "web-flow"
+                          and .commit.verification.verified) | not) | .sha')
+          [ -z "$foreign" ] || stop "#$number has commits not made by Dependabot: $foreign"
+
+          # Dependabot lists every bumped dependency and its update type in the commit message.
+          # It gives no type for indirect dependencies, so those are not queued.
+          messages=$(gh api --paginate "repos/$REPO/pulls/$number/commits" --jq '.[].commit.message')
+          deps=$(grep -c '^- dependency-name: ' <<< "$messages" || true)
+          allowed=$(grep -cE '^  update-type: version-update:semver-(patch|minor)$' <<< "$messages" || true)
+          [ "$deps" -gt 0 ] && [ "$deps" -eq "$allowed" ] || stop "#$number is not only patch and minor updates"
+
+          # Every check on the commit must have succeeded, and every required one must be there.
+          checks=$(gh api --paginate "repos/$REPO/commits/$SHA/check-runs?per_page=100" --jq '
+            .check_runs[] | [.name, .app.id, .status, .conclusion] | @tsv')
+          pending=$(grep -v $'\tcompleted\tsuccess$' <<< "$checks" || true)
+          [ -z "$pending" ] || stop "#$number has checks that have not succeeded: $pending"
+          required=$(gh api --paginate "repos/$REPO/rules/branches/$base" --jq '
+            .[] | select(.type == "required_status_checks") | .parameters.required_status_checks[]
+            | [.context, .integration_id, "completed", "success"] | @tsv')
+          [ -n "$required" ] || stop "$base has no required checks"
+          while IFS= read -r check; do
+            grep -qxF -- "$check" <<< "$checks" || stop "#$number is missing required check: $check"
+          done <<< "$required"
+
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+          echo "node_id=$node_id" >> "$GITHUB_OUTPUT"
+          echo "::notice::#$number is eligible"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Get app token
+        id: app
+        if: steps.gate.outputs.number
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          app-id: ${{ secrets.AUTOMERGE_APP_ID }}
+          private-key: ${{ secrets.AUTOMERGE_APP_PRIVATE_KEY }}
+
+      # Queued directly instead of through auto-merge, so a rejected bypass fails here with GitHub's reason.
+      # Both calls name the checked commit, so a later push is not approved or queued.
+      - name: Approve and add to merge queue
+        if: steps.gate.outputs.number
+        shell: bash
+        run: |
+          gh api "repos/$REPO/pulls/$NUMBER/reviews" -f event=APPROVE -f commit_id="$SHA" --jq .html_url
+          gh api graphql -f id="$NODE_ID" -f sha="$SHA" -f query='
+            mutation($id: ID!, $sha: GitObjectID!) {
+              enqueuePullRequest(input: {pullRequestId: $id, expectedHeadOid: $sha}) {
+                mergeQueueEntry { position state }
+              }
+            }'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          NUMBER: ${{ steps.gate.outputs.number }}
+          NODE_ID: ${{ steps.gate.outputs.node_id }}

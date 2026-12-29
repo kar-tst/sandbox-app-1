@@ -1,0 +1,3 @@
+# Placeholder values for the auto-merge bot. Nothing reads this file yet.
+enabled: true
+merge_method: squash
