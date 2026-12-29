@@ -25,11 +25,22 @@ Use `python -m pytest`, not bare `pytest`: it puts `python/` on the import path.
 - Dependabot is not enabled yet. Do not add `.github/dependabot.yml` until asked.
 - `.github/CODEOWNERS` covers only `java/pom.xml`, `python/requirements.txt` and `javascript/package.json`. Everything else, including `package-lock.json`, is intentionally unowned; do not add a `*` rule.
 - Do not add `Co-Authored-By` or other AI attribution lines to commit messages or PR descriptions.
-- `main` is protected by a ruleset (ID 30697801): changes go through a PR with code owner review and passing checks. Direct and force pushes are blocked, so work on a branch.
+- `main` is protected by three rulesets. Repo admins and the `kar-automerge-bot` app can bypass the first two, on PRs only; nobody can bypass the third. Work on a branch.
+  - `Main - review (bypassable)` (ID 30697801): PR with code owner review.
+  - `Main - checks (bypassable)` (ID 30815773): required checks, force-push and deletion blocks.
+  - `Main - merge queue (no bypass)` (ID 30816359): merge queue (squash) only.
+- Auto-merge is allowed in the repo settings.
 
 ## PR checks
 
-`.github/workflows/tests.yml` (`Java tests`, `Python tests`, `JavaScript tests`) and `smoke.yml` (`Smoke test`, starts the Flask and Express apps and requests `/`) run on every PR and on pushes to `main`. `dependency-review.yml` (`Dependency review`) runs on PRs and merge queue groups only, needs the repo's dependency graph enabled, and fails when a PR introduces a dependency with a high or critical vulnerability. The job names are meant to be required checks in the `main` ruleset, so renaming a job means updating the ruleset. Every workflow with a required check must also trigger on `merge_group`, or queued PRs wait for it until they time out. Do not add path filters: a required check that never runs blocks the PR.
+`.github/workflows/tests.yml` (`Java tests`, `Python tests`, `JavaScript tests`) and `smoke.yml` (`Smoke test`, starts the Flask and Express apps and requests `/`) run on every PR and on pushes to `main`. `dependency-review.yml` (`Dependency review`) runs on PRs and merge queue groups only, needs the repo's dependency graph enabled, and fails when a PR introduces a dependency with a high or critical vulnerability. The job names are meant to be required checks in the `Main - checks (bypassable)` ruleset (all are except `Dependency review`), so renaming a job means updating the ruleset. Every workflow with a required check must also trigger on `merge_group`, or queued PRs wait for it until they time out. Do not add path filters: a required check that never runs blocks the PR.
+
+## Auto-merge (prototype)
+
+- `.github/automerge.yml` is the bot's per-repo config. Its values are dummies and nothing reads it yet, so `enabled: false` does not turn the bot off.
+- `.github/workflows/automerge.yml` approves and queues a PR as `kar-automerge-bot`, using the `AUTOMERGE_APP_ID` and `AUTOMERGE_APP_PRIVATE_KEY` organization secrets. Its gate accepts only Dependabot's own signed commits, patch and minor updates of direct dependencies, and a commit whose checks all succeeded. The app can bypass review and checks, so the gate protects `main`: never loosen it casually or check out PR code in that job. The logic moves to the bot's repo once the prototype works.
+- It calls `enqueuePullRequest` directly instead of enabling auto-merge, so a rejected bypass shows up as an error.
+- It uses `workflow_run` because `check_run` and `check_suite` do not fire for checks created by GitHub Actions. It runs only from the copy on `main` and lists the PR workflows by `name:`, so update that list when adding or renaming one.
 
 ## Keeping this file current
 
